@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The Curator — An Art Acquisition Game</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --color-bg:             #faf9f7;
+      --color-bg-secondary:   #f2f0ec;
+      --color-bg-card:        #ffffff;
+      --color-text-primary:   #1a1916;
+      --color-text-secondary: #6b6860;
+      --color-text-tertiary:  #a8a69f;
+      --color-border:         #d8d5cf;
+      --color-border-light:   #e8e5df;
+      --color-danger:         #c0392b;
+      --font-serif: Georgia, 'Times New Roman', serif;
+      --font-sans:  -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+      --font-mono:  'SF Mono', 'Fira Code', monospace;
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 14px;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-bg);
+      color: var(--color-text-primary);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 0 0 4rem;
+    }
+
+    #gc {
+      width: 100%;
+      max-width: 440px;
+      padding: 1.25rem 1rem 2rem;
+    }
+
+    button {
+      background: transparent;
+      border: 0.5px solid var(--color-border);
+      color: var(--color-text-primary);
+      font-family: var(--font-sans);
+      cursor: pointer;
+      border-radius: var(--radius-md);
+      transition: background 0.15s, transform 0.1s;
+      font-size: 14px;
+    }
+    button:hover  { background: var(--color-bg-secondary); }
+    button:active { transform: scale(0.98); }
+
+    .tag {
+      font-size: 11px;
+      padding: 3px 8px;
+      border: 0.5px solid var(--color-border);
+      border-radius: 100px;
+      color: var(--color-text-secondary);
+      white-space: nowrap;
+    }
+
+    .dot-on  { display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:3px;background:var(--color-text-primary); }
+    .dot-off { display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:3px;background:var(--color-border-light); }
+
+    .bar-wrap { height:4px;background:var(--color-border-light);border-radius:2px;overflow:hidden;margin-top:4px; }
+    .bar-fill { height:100%;border-radius:2px;background:var(--color-text-primary); }
+
+    .fade-in { animation: fi 0.35s ease both; }
+    @keyframes fi { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:none} }
+  </style>
+</head>
+<body>
+<div id="gc"></div>
+
+<script>
+const BUDGET = 200;
+
+/*
+  Score design — each category's MAX achievable (if player always picks highest for that stat):
+    cost:      5+5+5+5+4 = 24
+    renown:    4+4+5+3+5 = 21
+    ethics:    5+4+5+4+4 = 22
+    edge:      3+5+2+5+5 = 20
+    aesthetic: 5+3+5+4+4 = 21
+  All five outcomes are genuinely competitive.
+*/
+const PAIRS = [
+  {
+    ctx: "Your grand hall needs a centrepiece that will define first impressions.",
+    a: {
+      title: "Water Lilies (Agapanthus triptych)",
+      artist: "Claude Monet", year: "c. 1915", price: 84,
+      desc: "Painted nearly blind, these immense lily panels transcend sight entirely. Universally beloved, entirely uncontroversial, and the definition of timeless beauty — but they will consume most of your budget.",
+      tags: ["Impressionism", "Universally beloved", "Zero controversy"],
+      swatch: "#9FE1CB",
+      s: { cost:1, renown:4, ethics:5, edge:1, aesthetic:5 }
+    },
+    b: {
+      title: "The Dinner Party",
+      artist: "Judy Chicago", year: "1979", price: 8,
+      desc: "A monumental triangular table with 39 place settings celebrating women erased from history. Once too controversial for any museum to house, it is now a permanent icon at the Brooklyn Museum — and remarkably affordable.",
+      tags: ["Feminist landmark", "Permanent collection", "Provocative history"],
+      swatch: "#C9A7D4",
+      s: { cost:5, renown:2, ethics:4, edge:3, aesthetic:4 }
+    }
+  },
+  {
+    ctx: "A rare legal window has opened for two very different kinds of controversy.",
+    a: {
+      title: "Lapith Fighting a Centaur",
+      artist: "Workshop of Phidias", year: "447–438 BCE", price: 42,
+      desc: "A fragment from the Parthenon frieze. Legally transferable — but Greece has demanded its return for decades. Acquiring it invites international protest and a permanent diplomatic headache.",
+      tags: ["Ancient Greek", "UNESCO Flagged", "Legally contested"],
+      swatch: "#D3D1C7",
+      s: { cost:2, renown:4, ethics:1, edge:5, aesthetic:3 }
+    },
+    b: {
+      title: "Equivalent VIII (The Bricks)",
+      artist: "Carl Andre", year: "1966", price: 3,
+      desc: "120 fire-bricks arranged in a rectangle on the gallery floor. When the Tate paid £2,297 for it, tabloids erupted: 'What a load of rubbish!' It remains the most divisive object in British art history — and the cheapest acquisition you will ever make.",
+      tags: ["Minimalism", "Public outrage", "Bargain"],
+      swatch: "#B8A898",
+      s: { cost:5, renown:1, ethics:4, edge:4, aesthetic:1 }
+    }
+  },
+  {
+    ctx: "Your board wants a masterwork that will anchor the permanent collection.",
+    a: {
+      title: "Girl Reading a Letter at an Open Window",
+      artist: "Johannes Vermeer", year: "c. 1657", price: 30,
+      desc: "A luminous Dutch masterpiece whose hidden Cupid was only uncovered in a 2021 restoration. Immaculate provenance, extraordinary rarity, and a name that stops people in their tracks.",
+      tags: ["Old Master", "Restored 2021", "Impeccable provenance"],
+      swatch: "#FAC775",
+      s: { cost:3, renown:5, ethics:5, edge:1, aesthetic:5 }
+    },
+    b: {
+      title: "Infinity Mirror Room — Souls of Millions of Light Years Away",
+      artist: "Yayoi Kusama", year: "2013", price: 8,
+      desc: "An immersive room of infinite LED reflections that leaves every visitor speechless. Endlessly photogenic, beloved across generations, and astonishingly affordable for a living legend — but Kusama is less studied than the Old Masters.",
+      tags: ["Immersive", "Living artist", "Visitor favourite"],
+      swatch: "#CECBF6",
+      s: { cost:5, renown:2, ethics:5, edge:2, aesthetic:5 }
+    }
+  },
+  {
+    ctx: "Two works arrive that both court controversy — but in very different ways.",
+    a: {
+      title: "Love is in the Bin",
+      artist: "Banksy", year: "2018", price: 25,
+      desc: "Moments after selling at Sotheby's, a hidden shredder partially destroyed it — and the destruction became the artwork. Its legal status as a 'complete' work is still debated. A direct attack on the art market itself.",
+      tags: ["Street Art", "Anti-establishment", "Legally murky"],
+      swatch: "#B4B2A9",
+      s: { cost:3, renown:3, ethics:2, edge:5, aesthetic:3 }
+    },
+    b: {
+      title: "A Subtlety (The Marvelous Sugar Baby)",
+      artist: "Kara Walker", year: "2014", price: 5,
+      desc: "A 35-foot sugar-coated sphinx with the face of a Black woman, built inside Brooklyn's Domino Sugar Factory before its demolition. Seen by 130,000 people in ten weeks. A searing meditation on slavery, labour, and erasure — and nearly free to acquire.",
+      tags: ["Political", "Race & history", "Site-specific"],
+      swatch: "#E8D5A3",
+      s: { cost:5, renown:2, ethics:4, edge:4, aesthetic:4 }
+    }
+  },
+  {
+    ctx: "Your final acquisition will define your legacy as a curator. Choose carefully.",
+    a: {
+      title: "Untitled (Skull)",
+      artist: "Jean-Michel Basquiat", year: "1982", price: 110,
+      desc: "The most expensive American artwork ever sold. Bristling with raw text and symbol — neo-expressionism at its most visceral, and a cultural monument of Black artistic excellence. It will devour your remaining budget.",
+      tags: ["Record-breaking", "Neo-Expressionist", "Cultural landmark"],
+      swatch: "#888780",
+      s: { cost:1, renown:5, ethics:4, edge:4, aesthetic:4 }
+    },
+    b: {
+      title: "Sunflower Seeds",
+      artist: "Ai Weiwei", year: "2010", price: 15,
+      desc: "One hundred million individually hand-painted porcelain sunflower seeds spread across Tate Modern's Turbine Hall. Each seed unique; each one made by a worker in Jingdezhen. Ai Weiwei was detained by the Chinese government the following year.",
+      tags: ["Political dissent", "Conceptual", "Censored artist"],
+      swatch: "#D4C68A",
+      s: { cost:4, renown:3, ethics:4, edge:5, aesthetic:3 }
+    }
+  }
+];
+
+const TYPES = {
+  cost:      { name: "The Strategic Steward",   sub: "You lead with institutional sustainability",             emoji: "⚖️" },
+  renown:    { name: "The Legacy Builder",       sub: "You curate for the weight of history",                  emoji: "🏛️" },
+  ethics:    { name: "The Principled Curator",   sub: "You see integrity as the institution's greatest asset", emoji: "🤝" },
+  edge:      { name: "The Provocateur",          sub: "You curate to challenge, unsettle, and ignite debate",  emoji: "⚡" },
+  aesthetic: { name: "The Aesthete",             sub: "You curate with your eyes and your instincts",          emoji: "✨" }
+};
+
+const LABELS = {
+  cost:      "Cost efficiency",
+  renown:    "Cultural significance",
+  ethics:    "Ethics & morals",
+  edge:      "Edge & controversy",
+  aesthetic: "Aesthetic appeal"
+};
+
+let st = {
+  screen: 'intro', round: 0, budget: BUDGET,
+  choices: [], sc: { cost:0, renown:0, ethics:0, edge:0, aesthetic:0 }
+};
+
+const root = document.getElementById('gc');
+const fm = n => (n < 0 ? '-$' + Math.abs(n) : '$' + n) + 'M';
+
+function dots(val) {
+  let h = '';
+  for (let i = 1; i <= 5; i++) h += `<span class="${i <= val ? 'dot-on' : 'dot-off'}"></span>`;
+  return h;
+}
+
+/* ── INTRO ── */
+function renderIntro() {
+  const cats = [
+    ['Cost efficiency',       'How you weigh price against impact'],
+    ['Cultural significance', 'The historical renown you pursue'],
+    ['Ethics & morals',       'Provenance, legality, and legacy'],
+    ['Edge & controversy',    'Your appetite for the provocative'],
+    ['Aesthetic appeal',      'Beauty and visual power of the work'],
+  ];
+  root.innerHTML = `
+  <div class="fade-in" style="text-align:center;padding:1.5rem 0 1rem;">
+    <p style="font-size:11px;letter-spacing:.12em;color:var(--color-text-secondary);margin:0 0 1.25rem;text-transform:uppercase;">An acquisition game</p>
+    <h1 style="font-family:var(--font-serif);font-size:32px;font-weight:400;margin:0 0 1.25rem;line-height:1.1;color:var(--color-text-primary);">The Curator</h1>
+    <p style="font-size:14px;color:var(--color-text-secondary);line-height:1.7;margin:0 0 1.75rem;">
+      You have been appointed Chief Curator of a world-class museum. Over 5 rounds, choose between two real artworks — each with different prices, cultural weight, and ethical histories.
+      Your choices will reveal which of <strong>5 curator types</strong> you truly are.
+    </p>
+    <div style="background:var(--color-bg-secondary);border-radius:var(--radius-lg);padding:1.25rem;margin-bottom:1.25rem;text-align:left;">
+      <p style="font-size:12px;color:var(--color-text-secondary);margin:0 0 3px;text-transform:uppercase;letter-spacing:.06em;">Acquisition budget</p>
+      <p style="font-size:30px;font-weight:500;margin:0;font-family:var(--font-mono);">$200M</p>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:1.75rem;text-align:left;">
+      ${cats.slice(0, 4).map(([t, d]) => `
+        <div style="background:var(--color-bg-secondary);border-radius:var(--radius-md);padding:.875rem;">
+          <p style="font-size:12px;font-weight:500;margin:0 0 3px;color:var(--color-text-primary);">${t}</p>
+          <p style="font-size:11px;color:var(--color-text-secondary);margin:0;line-height:1.4;">${d}</p>
+        </div>`).join('')}
+      <div style="grid-column:span 2;background:var(--color-bg-secondary);border-radius:var(--radius-md);padding:.875rem;display:flex;justify-content:space-between;align-items:center;gap:1rem;">
+        <div>
+          <p style="font-size:12px;font-weight:500;margin:0 0 3px;color:var(--color-text-primary);">${cats[4][0]}</p>
+          <p style="font-size:11px;color:var(--color-text-secondary);margin:0;line-height:1.4;">${cats[4][1]}</p>
+        </div>
+        <span style="font-size:22px;">✨</span>
+      </div>
+    </div>
+    <button onclick="startGame()" style="width:100%;padding:13px;font-size:15px;font-weight:500;">Begin acquisitions →</button>
+  </div>`;
+}
+
+/* ── ROUND ── */
+function renderRound() {
+  const pair = PAIRS[st.round];
+  const pct  = Math.max(0, Math.round((st.budget / BUDGET) * 100));
+  const low  = st.budget < 30;
+
+  root.innerHTML = `
+  <div class="fade-in">
+    <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:.875rem;">
+      <div>
+        <p style="font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--color-text-secondary);margin:0 0 4px;">Round ${st.round + 1} of 5</p>
+        <div style="display:flex;gap:4px;">
+          ${[0,1,2,3,4].map(i => `
+            <div style="height:3px;width:22px;border-radius:2px;background:${
+              i < st.round   ? 'var(--color-text-primary)' :
+              i === st.round ? 'var(--color-border)'       :
+                               'var(--color-border-light)'};"></div>`).join('')}
+        </div>
+      </div>
+      <div style="text-align:right;">
+        <p style="font-size:11px;color:var(--color-text-secondary);margin:0 0 2px;">Remaining</p>
+        <p style="font-size:15px;font-weight:500;margin:0;font-family:var(--font-mono);color:${low ? 'var(--color-danger)' : 'var(--color-text-primary)'};">${fm(st.budget)}</p>
+      </div>
+    </div>
+    <div style="height:2px;background:var(--color-border-light);border-radius:2px;margin-bottom:1.25rem;overflow:hidden;">
+      <div style="height:100%;width:${pct}%;background:${low ? 'var(--color-danger)' : 'var(--color-text-primary)'};border-radius:2px;transition:width .4s;"></div>
+    </div>
+    <p style="font-size:13px;color:var(--color-text-secondary);font-style:italic;margin:0 0 1.25rem;line-height:1.6;">"${pair.ctx}"</p>
+    ${artCard(pair.a, 'a')}
+    <div style="text-align:center;padding:.625rem 0;font-size:12px;color:var(--color-text-tertiary);letter-spacing:.05em;">— or —</div>
+    ${artCard(pair.b, 'b')}
+  </div>`;
+}
+
+function artCard(art, which) {
+  const metrics = [
+    ['Renown',             art.s.renown],
+    ['Ethical standing',   art.s.ethics],
+    ['Edge & controversy', art.s.edge],
+    ['Aesthetic appeal',   art.s.aesthetic],
+  ];
+  return `
+  <div style="background:var(--color-bg-card);border:0.5px solid var(--color-border-light);border-radius:var(--radius-lg);padding:1.125rem;margin-bottom:4px;">
+    <div style="display:flex;gap:11px;margin-bottom:.875rem;align-items:flex-start;">
+      <div style="width:50px;height:50px;min-width:50px;border-radius:var(--radius-md);background:${art.swatch};"></div>
+      <div style="flex:1;min-width:0;">
+        <p style="font-family:var(--font-serif);font-size:15px;font-weight:400;margin:0 0 2px;line-height:1.3;color:var(--color-text-primary);">${art.title}</p>
+        <p style="font-size:12px;color:var(--color-text-secondary);margin:0;">${art.artist}, ${art.year}</p>
+      </div>
+      <div style="flex-shrink:0;text-align:right;">
+        <p style="font-size:15px;font-weight:500;margin:0;font-family:var(--font-mono);">${fm(art.price)}</p>
+      </div>
+    </div>
+    <p style="font-size:13px;color:var(--color-text-secondary);line-height:1.65;margin:0 0 .875rem;">${art.desc}</p>
+    <div style="margin-bottom:.875rem;">
+      ${metrics.map(([label, val]) => `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+          <span style="font-size:11px;color:var(--color-text-secondary);">${label}</span>
+          <span>${dots(val)}</span>
+        </div>`).join('')}
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:.875rem;">
+      ${art.tags.map(t => `<span class="tag">${t}</span>`).join('')}
+    </div>
+    <button onclick="choose('${which}')" style="width:100%;padding:10px;font-size:13px;">Acquire this work →</button>
+  </div>`;
+}
+
+/* ── RESULT ── */
+function renderResult() {
+  const sc      = st.sc;
+  const maxPts  = 25;
+  const entries = Object.entries(sc).sort((a, b) => b[1] - a[1]);
+  const dom     = entries[0][0];
+  const type    = TYPES[dom];
+
+  root.innerHTML = `
+  <div class="fade-in">
+    <p style="font-size:11px;letter-spacing:.1em;color:var(--color-text-secondary);margin:0 0 .5rem;text-transform:uppercase;">Your curator profile</p>
+
+    <div style="background:var(--color-bg-secondary);border-radius:var(--radius-lg);padding:1.375rem;margin-bottom:1.25rem;">
+      <div style="display:flex;align-items:flex-start;gap:.75rem;margin-bottom:.875rem;">
+        <span style="font-size:28px;line-height:1;">${type.emoji}</span>
+        <div>
+          <h2 style="font-family:var(--font-serif);font-size:22px;font-weight:400;margin:0 0 2px;color:var(--color-text-primary);">${type.name}</h2>
+          <p style="font-size:13px;color:var(--color-text-secondary);margin:0;">${type.sub}</p>
+        </div>
+      </div>
+      <div id="analysis" style="font-size:14px;color:var(--color-text-secondary);line-height:1.75;min-height:72px;">
+        <span style="color:var(--color-text-tertiary);font-style:italic;">Reviewing your acquisitions…</span>
+      </div>
+    </div>
+
+    <div style="background:var(--color-bg-secondary);border-radius:var(--radius-lg);padding:1.25rem;margin-bottom:1.25rem;">
+      <p style="font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--color-text-secondary);margin:0 0 .875rem;">Priority breakdown</p>
+      ${entries.map(([key, val]) => {
+        const pct   = Math.round((val / maxPts) * 100);
+        const isDom = key === dom;
+        return `
+        <div style="margin-bottom:10px;">
+          <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+            <span style="font-size:12px;color:var(--color-text-${isDom ? 'primary' : 'secondary'});font-weight:${isDom ? '500' : '400'};">${LABELS[key]}${isDom ? ' ◂' : ''}</span>
+            <span style="font-size:12px;font-weight:${isDom ? '500' : '400'};color:var(--color-text-${isDom ? 'primary' : 'secondary'});">${pct}%</span>
+          </div>
+          <div class="bar-wrap"><div class="bar-fill" style="width:${pct}%;opacity:${isDom ? 1 : 0.4};"></div></div>
+        </div>`;
+      }).join('')}
+    </div>
+
+    <div style="background:var(--color-bg-secondary);border-radius:var(--radius-lg);padding:1.25rem;margin-bottom:1.25rem;">
+      <p style="font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--color-text-secondary);margin:0 0 .875rem;">Collection acquired</p>
+      ${st.choices.map((c, i) => {
+        const art = c === 'a' ? PAIRS[i].a : PAIRS[i].b;
+        return `
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:0.5px solid var(--color-border-light);">
+          <div>
+            <p style="margin:0;font-size:13px;color:var(--color-text-primary);font-style:italic;">${art.title}</p>
+            <p style="margin:0;font-size:11px;color:var(--color-text-secondary);">${art.artist}</p>
+          </div>
+          <span style="font-size:13px;font-weight:500;font-family:var(--font-mono);">${fm(art.price)}</span>
+        </div>`;
+      }).join('')}
+      <div style="display:flex;justify-content:space-between;padding-top:9px;">
+        <span style="font-size:13px;color:var(--color-text-secondary);">${st.budget >= 0 ? 'Budget remaining' : 'Over budget by'}</span>
+        <span style="font-size:13px;font-weight:500;font-family:var(--font-mono);color:${st.budget < 0 ? 'var(--color-danger)' : 'var(--color-text-primary)'};">
+          ${st.budget >= 0 ? fm(st.budget) : '$' + Math.abs(st.budget) + 'M'}
+        </span>
+      </div>
+    </div>
+
+    <button onclick="resetGame()" style="width:100%;padding:13px;font-size:14px;">Play again ↺</button>
+  </div>`;
+
+  fetchAnalysis(dom, type);
+}
+
+/* ── AI PERSONALITY ANALYSIS — calls /api/analyze (Vercel serverless proxy) ── */
+async function fetchAnalysis(dom, type) {
+  const summary = st.choices.map((c, i) => {
+    const art   = c === 'a' ? PAIRS[i].a : PAIRS[i].b;
+    const other = c === 'a' ? PAIRS[i].b : PAIRS[i].a;
+    return `Round ${i + 1}: chose "${art.title}" by ${art.artist} ($${art.price}M) over "${other.title}" by ${other.artist} ($${other.price}M)`;
+  }).join('; ');
+
+  const sc = st.sc;
+  const prompt = `You are a sharp, slightly theatrical museum director delivering a curator's personality review for a student audience.
+
+The curator's acquisition choices: ${summary}
+
+Their scores (out of 25) — Cost efficiency: ${sc.cost}, Cultural renown: ${sc.renown}, Ethics: ${sc.ethics}, Edge & controversy: ${sc.edge}, Aesthetic appeal: ${sc.aesthetic}
+
+Their dominant profile: ${type.name} — "${type.sub}"
+
+Write a 3-sentence personality portrait in second person. Be specific about 1–2 of their actual choices. Be insightful and slightly literary. End with one vivid sentence describing the kind of museum they would build. No markdown, no bullet points, plain prose only. Keep language appropriate for a student audience.`;
+
+  try {
+    // Calls our own Vercel serverless function — API key stays server-side
+    const res  = await fetch('/api/analyze', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt })
+    });
+
+    if (!res.ok) throw new Error('API error');
+
+    const data = await res.json();
+    const el   = document.getElementById('analysis');
+    if (el && data.text) el.textContent = data.text;
+
+  } catch (e) {
+    const el = document.getElementById('analysis');
+    if (el) el.textContent = 'Your collection speaks for itself — a reflection of instincts no interview could have predicted.';
+  }
+}
+
+/* ── GAME FLOW ── */
+function startGame() { st.screen = 'round'; render(); }
+
+function choose(which) {
+  const art = which === 'a' ? PAIRS[st.round].a : PAIRS[st.round].b;
+  st.choices.push(which);
+  st.budget -= art.price;
+  Object.keys(art.s).forEach(k => st.sc[k] += art.s[k]);
+  st.round++;
+  st.screen = st.round >= PAIRS.length ? 'result' : 'round';
+  render();
+}
+
+function resetGame() {
+  st = { screen:'intro', round:0, budget:BUDGET, choices:[], sc:{cost:0,renown:0,ethics:0,edge:0,aesthetic:0} };
+  render();
+}
+
+function render() {
+  if      (st.screen === 'intro')  renderIntro();
+  else if (st.screen === 'round')  renderRound();
+  else                             renderResult();
+}
+
+render();
+</script>
+</body>
+</html>
